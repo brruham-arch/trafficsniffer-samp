@@ -14,6 +14,7 @@
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, TAG, __VA_ARGS__)
 
 // ── Offset di libAML.so ───────────────────────────────────────
+#define word32 unsigned int
 #define OFF_DECODE_URL      0x16C601  // wolfIO_DecodeUrl
 #define OFF_TCP_CONNECT     0x16C4D1  // wolfIO_TcpConnect
 #define OFF_HTTP_BUILD      0x16CB91  // wolfIO_HttpBuildRequest_ex
@@ -98,7 +99,7 @@ static int  (*orig_HttpBuild)(const char*, const char*, int, unsigned char*, int
 static int  (*orig_HttpResponse)(void*, char**, int*, unsigned char*, int*, int*) = nullptr;
 
 // ── word32 typedef ────────────────────────────────────────────
-typedef unsigned int word32;
+
 
 // ── Hook: wolfIO_DecodeUrl ─────────────────────────────────────
 // signature: int wolfIO_DecodeUrl(const char* url, int urlSz,
