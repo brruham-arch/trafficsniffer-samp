@@ -14,10 +14,11 @@
 #define word32 unsigned int
 
 // ── GlossHook API (dari libSAMP_ORIG.so) ─────────────────────
+// GlossHookByName: libName, symName, newFunc, origFunc(nullable)
 typedef void* (*GlossHookByName_t)(const char* libName,
                                     const char* symName,
                                     void*       newFunc,
-                                    void**      origFunc);
+                                    void*       origFunc);
 static GlossHookByName_t pGlossHookByName = nullptr;
 
 // ── Log ───────────────────────────────────────────────────────
@@ -116,7 +117,29 @@ __attribute__((constructor))
 static void onLoad() {
     writeLine("=== TrafficSniffer START ===");
 
-    // Tunggu libSAMP_ORIG load (punya GlossHookByName)
+    // Ambil orig pointers via dlsym DULU sebelum hook
+    void* aml = dlopen("libAML.so", RTLD_NOLOAD | RTLD_GLOBAL);
+    if (!aml) { writeLine("[Init] libAML.so tidak ditemukan!"); return; }
+
+    orig_DecodeUrl    = (decltype(orig_DecodeUrl))
+                        dlsym(aml, "wolfIO_DecodeUrl");
+    orig_TcpConnect   = (decltype(orig_TcpConnect))
+                        dlsym(aml, "wolfIO_TcpConnect");
+    orig_HttpBuild    = (decltype(orig_HttpBuild))
+                        dlsym(aml, "wolfIO_HttpBuildRequest_ex");
+    orig_HttpResponse = (decltype(orig_HttpResponse))
+                        dlsym(aml, "wolfIO_HttpProcessResponse");
+
+    char buf2[256];
+    snprintf(buf2, sizeof(buf2), "[Init] orig: DecodeUrl=%p TcpConnect=%p",
+        (void*)orig_DecodeUrl, (void*)orig_TcpConnect);
+    writeLine(buf2);
+
+    if (!orig_DecodeUrl || !orig_TcpConnect) {
+        writeLine("[Init] dlsym GAGAL!"); return;
+    }
+
+    // Tunggu libSAMP_ORIG load
     void* sampOrig = nullptr;
     for (int i = 0; i < 50 && !sampOrig; i++) {
         sampOrig = dlopen("libSAMP_ORIG.so", RTLD_NOLOAD | RTLD_GLOBAL);
@@ -126,25 +149,20 @@ static void onLoad() {
 
     pGlossHookByName = (GlossHookByName_t)dlsym(sampOrig, "GlossHookByName");
     if (!pGlossHookByName) {
-        writeLine("[Init] GlossHookByName tidak ditemukan!");
-        return;
+        writeLine("[Init] GlossHookByName tidak ditemukan!"); return;
     }
     writeLine("[Init] GlossHookByName OK");
 
-    // Hook semua target di libAML.so
-    struct { const char* name; void* hook; void** orig; } hooks[] = {
-        { "wolfIO_DecodeUrl",
-          (void*)hooked_DecodeUrl,   (void**)&orig_DecodeUrl   },
-        { "wolfIO_TcpConnect",
-          (void*)hooked_TcpConnect,  (void**)&orig_TcpConnect  },
-        { "wolfIO_HttpBuildRequest_ex",
-          (void*)hooked_HttpBuild,   (void**)&orig_HttpBuild   },
-        { "wolfIO_HttpProcessResponse",
-          (void*)hooked_HttpResponse,(void**)&orig_HttpResponse },
+    // Hook: pass nullptr untuk origFunc karena kita sudah punya via dlsym
+    struct { const char* name; void* hook; } hooks[] = {
+        { "wolfIO_DecodeUrl",            (void*)hooked_DecodeUrl    },
+        { "wolfIO_TcpConnect",           (void*)hooked_TcpConnect   },
+        { "wolfIO_HttpBuildRequest_ex",  (void*)hooked_HttpBuild    },
+        { "wolfIO_HttpProcessResponse",  (void*)hooked_HttpResponse },
     };
 
     for (auto& h : hooks) {
-        void* result = pGlossHookByName("libAML.so", h.name, h.hook, h.orig);
+        void* result = pGlossHookByName("libAML.so", h.name, h.hook, nullptr);
         char buf[128];
         snprintf(buf, sizeof(buf), "[Hook] %-35s → %s",
             h.name, result ? "OK" : "FAIL");
